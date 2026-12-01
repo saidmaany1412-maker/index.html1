@@ -2117,3 +2117,776 @@
             }
 
             document.querySelectorAll('.coord-only-btn').forEach(btn => btn.classList.toggle('hidden', !coordinator));
+            document.querySelectorAll('.coord-only-section').forEach(sec => sec.classList.toggle('hidden', !coordinator));
+
+            if (!coordinator) {
+                document.getElementById('view-weekly')?.classList.remove('hidden');
+                document.getElementById('view-monthly')?.classList.add('hidden');
+                document.getElementById('view-term-annual')?.classList.add('hidden');
+            }
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function showToast(message) {
+            const banner = document.getElementById('toastBanner');
+            const textEl = document.getElementById('toastMessage');
+            if (!banner || !textEl) return;
+            textEl.textContent = message;
+            banner.classList.remove('hidden');
+            banner.classList.add('flex');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }, 3000);
+        }
+
+        function changeAcademicYear(yearVal) {
+            if (!isCoordinatorMode()) return;
+            appState.currentYear = yearVal;
+            syncFiltersWithSemester();
+            saveState();
+            renderAll();
+        }
+
+        function changeSemester(semKey) {
+            if (!isCoordinatorMode()) return;
+            appState.activeSemester = semKey;
+            syncFiltersWithSemester();
+            saveState();
+            renderAll();
+        }
+
+        function syncFiltersWithSemester() {
+            const months = SEMESTER_MONTHS[appState.activeSemester] || SEMESTER_MONTHS['1'];
+            if (!months.includes(appState.selectedMonth)) appState.selectedMonth = months[0];
+            const weeks = getMonthWeeks(appState.selectedMonth);
+            if (!weeks.some(w => w.id === appState.selectedWeekId)) {
+                appState.selectedWeekId = weeks[0] ? weeks[0].id : '';
+            }
+        }
+
+        function onMonthFilterChange(monthName) {
+            appState.selectedMonth = monthName;
+            const weeks = getMonthWeeks(monthName);
+            appState.selectedWeekId = weeks[0] ? weeks[0].id : '';
+            const monthlyReportSelect = document.getElementById('monthlyReportMonthSelect');
+            if (monthlyReportSelect) monthlyReportSelect.value = monthName;
+            saveState();
+            renderFilterSelectors();
+            renderWeeklyView();
+            renderTopStats();
+        }
+
+        function onWeekFilterChange(weekId) {
+            appState.selectedWeekId = weekId;
+            saveState();
+            renderFilterSelectors();
+            renderWeeklyView();
+            renderTopStats();
+        }
+
+        function switchTab(tabName) {
+            if (!isCoordinatorMode() && tabName !== 'weekly') tabName = 'weekly';
+            appState.activeTab = tabName;
+            saveState();
+
+            ['weekly', 'monthly', 'term-annual'].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                const view = document.getElementById(`view-${t}`);
+                if (btn) {
+                    btn.className = t === tabName
+                        ? 'tab-btn flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer bg-maroon-800 text-white shadow'
+                        : 'tab-btn flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer text-slate-600 hover:bg-slate-100';
+                }
+                if (view) {
+                    view.classList.toggle('hidden', !isCoordinatorMode() ? t !== 'weekly' : t !== tabName);
+                }
+            });
+
+            if (isCoordinatorMode()) {
+                if (tabName === 'monthly') renderMonthlyReport();
+                if (tabName === 'term-annual') renderAnnualReport();
+            }
+            syncFloatingTeachersBar();
+        }
+
+        function renderSemesterButtons() {
+            const s1 = document.getElementById('sem-1');
+            const s2 = document.getElementById('sem-2');
+            if (!s1 || !s2) return;
+            s1.className = appState.activeSemester === '1'
+                ? 'semester-btn px-4 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer bg-amber-400 text-maroon-950 shadow'
+                : 'semester-btn px-4 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer bg-white/10 text-white hover:bg-white/20';
+            s2.className = appState.activeSemester === '2'
+                ? 'semester-btn px-4 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer bg-amber-400 text-maroon-950 shadow'
+                : 'semester-btn px-4 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer bg-white/10 text-white hover:bg-white/20';
+        }
+
+        function renderFilterSelectors() {
+            const months = SEMESTER_MONTHS[appState.activeSemester] || SEMESTER_MONTHS['1'];
+            if (!months.includes(appState.selectedMonth)) appState.selectedMonth = months[0];
+
+            const monthSelect = document.getElementById('monthFilterSelect');
+            const weekSelect = document.getElementById('weekFilterSelect');
+            const monthlyReportSelect = document.getElementById('monthlyReportMonthSelect');
+
+            if (monthSelect) {
+                monthSelect.innerHTML = months.map(m => `<option value="${m}" ${m === appState.selectedMonth ? 'selected' : ''}>${m}</option>`).join('');
+                monthSelect.value = appState.selectedMonth;
+            }
+
+            const weeks = getMonthWeeks(appState.selectedMonth);
+            if (weeks.length > 0 && !weeks.some(w => w.id === appState.selectedWeekId)) {
+                appState.selectedWeekId = weeks[0].id;
+            }
+
+            if (weekSelect) {
+                weekSelect.innerHTML = weeks.map(w => `<option value="${w.id}" ${w.id === appState.selectedWeekId ? 'selected' : ''}>${w.title}</option>`).join('');
+                if (appState.selectedWeekId) weekSelect.value = appState.selectedWeekId;
+            }
+
+            if (monthlyReportSelect) {
+                const validSelected = months.includes(monthlyReportSelect.value) ? monthlyReportSelect.value : appState.selectedMonth;
+                monthlyReportSelect.innerHTML = months.map(m => `<option value="${m}" ${m === validSelected ? 'selected' : ''}>${m}</option>`).join('');
+                monthlyReportSelect.value = validSelected;
+            }
+        }
+
+        function renderTopStats() {
+            const yearData = getCurrentYearData();
+            const teachers = getTeachersList();
+            const stats = calculateAllStats(yearData);
+            const weekInfo = findWeekById(appState.selectedWeekId);
+            const tasks = weekInfo ? (weekInfo.week.tasks || []) : [];
+
+            document.getElementById('statTeachersCount').textContent = teachers.length;
+            document.getElementById('statTasksCount').textContent = tasks.length;
+
+            let weekSum = 0;
+            let activeCount = 0;
+            teachers.forEach(t => {
+                const wStat = weekInfo && stats[t.id].weeks[weekInfo.week.id]
+                    ? stats[t.id].weeks[weekInfo.week.id]
+                    : { rawPct: 0, required: 0, notJoinedYet: false };
+                if (!wStat.notJoinedYet && wStat.required > 0) {
+                    weekSum += wStat.rawPct;
+                    activeCount += 1;
+                }
+            });
+
+            const avgWeek = activeCount > 0 ? formatPctNumber(weekSum / activeCount) : 0;
+            const avgSem = appState.activeSemester === '2' ? stats._summary.semester2Overall : stats._summary.semester1Overall;
+
+            document.getElementById('statWeekAvg').textContent = formatPctText(avgWeek);
+            document.getElementById('statSemAvg').textContent = formatPctText(avgSem);
+        }
+
+        function renderWeeklyView() {
+            const yearData = getCurrentYearData();
+            const teachers = getTeachersList();
+            const stats = calculateAllStats(yearData);
+            const weekInfo = findWeekById(appState.selectedWeekId);
+
+            const titleEl = document.getElementById('weeklyTableTitle');
+            const subtitleEl = document.getElementById('weeklyTableSubtitle');
+            const theadEl = document.getElementById('weeklyTableHead');
+            const tbodyEl = document.getElementById('weeklyTableBody');
+
+            if (!weekInfo) return;
+
+            const { monthName, week } = weekInfo;
+            const tasks = week.tasks || [];
+            const lockState = getWeekLockState(week.id, yearData);
+            const deptWeekAvg = stats._summary.weeklyDepartment[week.id] || 0;
+
+            titleEl.textContent = `${week.title} — ${monthName}`;
+            subtitleEl.textContent = `إجمالي المهام الخاصة بهذا الأسبوع: (${tasks.length}) مهام`;
+
+            const lockBadgeEl = document.getElementById('weeklyLockStatusBadge');
+            if (lockBadgeEl) {
+                lockBadgeEl.className = lockState.locked
+                    ? 'inline-flex items-center gap-1.5 bg-rose-50 text-rose-800 border border-rose-200 px-3 py-1 rounded-xl text-xs font-black'
+                    : 'inline-flex items-center gap-1.5 bg-sky-50 text-sky-800 border border-sky-200 px-3 py-1 rounded-xl text-xs font-black';
+                lockBadgeEl.innerHTML = lockState.locked
+                    ? '<i class="ph-fill ph-lock-key"></i> أسبوع معتمد ومقفل'
+                    : '<i class="ph-bold ph-lock-simple-open"></i> مفتوح للرصد';
+                lockBadgeEl.classList.remove('hidden');
+            }
+
+            const weeklyDeptBadgeEl = document.getElementById('weeklyDeptAvgBadge');
+            if (weeklyDeptBadgeEl) {
+                weeklyDeptBadgeEl.textContent = `متوسط القسم الأسبوعي: ${formatPctText(deptWeekAvg)}`;
+                weeklyDeptBadgeEl.classList.toggle('hidden', !isCoordinatorMode());
+            }
+
+            theadEl.innerHTML = `
+                <tr>
+                    <th class="py-3.5 px-3 font-extrabold text-center w-14">م</th>
+                    <th class="py-3.5 px-4 font-extrabold text-right min-w-[240px]">المهمة الدراسية</th>
+                    ${teachers.map(teacher => `<th class="py-3.5 px-3 font-extrabold text-center min-w-[130px]">${teacher.name}</th>`).join('')}
+                </tr>
+            `;
+
+            if (tasks.length === 0) {
+                tbodyEl.innerHTML = `
+                    <tr>
+                        <td colspan="${teachers.length + 2}" class="py-8 text-center text-slate-500 font-bold bg-white">
+                            لا توجد مهام مضافة لهذا الأسبوع بعد.
+                        </td>
+                    </tr>
+                `;
+                syncFloatingTeachersBar();
+                return;
+            }
+
+            const taskRowsHtml = tasks.map((task, taskIdx) => {
+                const teacherCellsHtml = teachers.map(teacher => {
+                    const beforeStart = isWeekBeforeTeacherStart(teacher, week.id, yearData);
+                    const status = beforeStart ? 'not_joined' : getCellStatus(teacher.id, week.id, task.id);
+                    if (beforeStart || status === 'not_joined') {
+                        return `
+                            <td class="py-2.5 px-2 text-center bg-white">
+                                <div class="w-full py-2 px-2.5 rounded-xl bg-white text-slate-500 border border-slate-300 font-extrabold text-xs inline-flex items-center justify-center gap-1 cursor-not-allowed">
+                                    <i class="ph-bold ph-lock text-sm"></i>
+                                    <span>لم يباشر بعد</span>
+                                </div>
+                            </td>
+                        `;
+                    }
+                    if (status === 'completed') {
+                        return `
+                            <td class="py-2.5 px-2 text-center bg-white">
+                                <button type="button" onclick="cycleCellStatus('${teacher.id}', '${week.id}', '${task.id}')" class="w-full py-2 px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                    <i class="ph-fill ph-check-circle text-emerald-600 text-base"></i>
+                                    <span>مكتملة</span>
+                                </button>
+                            </td>
+                        `;
+                    }
+                    if (status === 'not_required') {
+                        if (!isCoordinatorMode()) {
+                            return `
+                                <td class="py-2.5 px-2 text-center bg-white">
+                                    <button type="button" disabled aria-disabled="true" class="w-full py-2 px-2.5 rounded-xl bg-amber-50/70 text-amber-900/75 border border-amber-200 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 opacity-80 cursor-not-allowed">
+                                        <i class="ph-bold ph-lock text-amber-700 text-sm"></i>
+                                        <span>غير مطلوب</span>
+                                    </button>
+                                </td>
+                            `;
+                        }
+                        return `
+                            <td class="py-2.5 px-2 text-center bg-white">
+                                <button type="button" onclick="cycleCellStatus('${teacher.id}', '${week.id}', '${task.id}')" class="w-full py-2 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                    <i class="ph-bold ph-minus-circle text-amber-600 text-base"></i>
+                                    <span>غير مطلوب</span>
+                                </button>
+                            </td>
+                        `;
+                    }
+                    return `
+                        <td class="py-2.5 px-2 text-center bg-white">
+                            <button type="button" onclick="cycleCellStatus('${teacher.id}', '${week.id}', '${task.id}')" class="w-full py-2 px-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer">
+                                <i class="ph-bold ph-circle text-slate-400 text-base"></i>
+                                <span>غير مكتملة</span>
+                            </button>
+                        </td>
+                    `;
+                }).join('');
+
+                return `
+                    <tr class="bg-white hover:bg-slate-50/60">
+                        <td class="py-2.5 px-3 text-center font-bold text-slate-500 bg-white">${taskIdx + 1}</td>
+                        <td class="py-2.5 px-4 font-extrabold text-slate-800 bg-white">${task.title}</td>
+                        ${teacherCellsHtml}
+                    </tr>
+                `;
+            }).join('');
+
+            const summaryRowHtml = `
+                <tr class="bg-white border-t-2 border-maroon-200">
+                    <td class="py-3.5 px-3 text-center font-black text-maroon-900 bg-white"><i class="ph-bold ph-percent"></i></td>
+                    <td class="py-3.5 px-4 font-black text-maroon-950 bg-white">ملخص إنجاز الأسبوع لكل معلم</td>
+                    ${teachers.map(teacher => {
+                        const wStat = stats[teacher.id].weeks[week.id] || { pct: 0, required: 0, completed: 0, pending: 0, notRequired: 0, notJoinedYet: false };
+                        if (wStat.notJoinedYet) {
+                            return `<td class="py-3.5 px-3 text-center bg-white"><span class="text-xs font-bold text-slate-400">لم يباشر بعد</span></td>`;
+                        }
+                        const badgeClass = wStat.pct >= 80
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : wStat.pct >= 50
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-white text-slate-700 border border-slate-300';
+                        return `
+                            <td class="py-3 px-2.5 text-center space-y-2 bg-white">
+                                <div><span class="inline-block px-3 py-1 rounded-full text-xs font-black ${badgeClass}">${formatPctText(wStat.pct)}</span></div>
+                                <div class="text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-2.5 py-2 space-y-1 text-right">
+                                    <div>مطلوب: <span class="font-black text-maroon-900">${wStat.required}</span></div>
+                                    <div>تم: <span class="font-black text-emerald-700">${wStat.completed}</span></div>
+                                    <div>غير مكتمل: <span class="font-black text-rose-700">${wStat.pending}</span></div>
+                                    <div>غير مطلوب: <span class="font-black text-amber-800">${wStat.notRequired}</span></div>
+                                </div>
+                            </td>
+                        `;
+                    }).join('')}
+                </tr>
+            `;
+
+            tbodyEl.innerHTML = taskRowsHtml + summaryRowHtml;
+            syncFloatingTeachersBar();
+        }
+
+        function syncFloatingTeachersBar() {
+            const bar = document.getElementById('floatingTeachersBar');
+            const floatingHead = document.getElementById('floatingTeachersHead');
+            const floatingTable = document.getElementById('floatingAlignedTable');
+            const theadEl = document.getElementById('weeklyTableHead');
+            const weeklyView = document.getElementById('view-weekly');
+
+            if (!bar || !floatingHead || !floatingTable || !theadEl) return;
+
+            const isWeeklyVisible = weeklyView && !weeklyView.classList.contains('hidden');
+            const headRect = theadEl.getBoundingClientRect();
+            if (isWeeklyVisible && headRect.bottom < 0) {
+                const sourceTable = theadEl.closest('table');
+                if (sourceTable) {
+                    floatingTable.style.width = `${sourceTable.getBoundingClientRect().width}px`;
+                }
+                floatingHead.innerHTML = theadEl.innerHTML;
+                const sourceCells = Array.from(theadEl.querySelectorAll('th'));
+                const targetCells = Array.from(floatingHead.querySelectorAll('th'));
+                sourceCells.forEach((srcCell, idx) => {
+                    const dstCell = targetCells[idx];
+                    if (!dstCell) return;
+                    const rect = srcCell.getBoundingClientRect();
+                    dstCell.style.width = `${rect.width}px`;
+                    dstCell.style.minWidth = `${rect.width}px`;
+                    dstCell.style.maxWidth = `${rect.width}px`;
+                });
+                bar.classList.add('is-visible');
+            } else {
+                bar.classList.remove('is-visible');
+            }
+        }
+
+        window.addEventListener('scroll', syncFloatingTeachersBar, { passive: true });
+        window.addEventListener('resize', syncFloatingTeachersBar);
+
+        function getMedalSvgBadge(labelText) {
+            return `
+                <span class="inline-flex items-center gap-1.5 bg-amber-100 text-amber-950 border border-amber-300 px-3 py-1 rounded-full text-xs font-black">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-4 h-4 text-amber-600 shrink-0" fill="currentColor">
+                        <path d="M12 2l2.39 4.84L20 7.64l-4 3.9.94 5.5L12 14.5l-4.94 2.54.94-5.5-4-3.9 5.61-.8L12 2z"/>
+                    </svg>
+                    <span>${labelText}</span>
+                </span>
+            `;
+        }
+
+        function renderMonthlyReport() {
+            const yearData = getCurrentYearData();
+            const teachers = getTeachersList();
+            const stats = calculateAllStats(yearData);
+            const selectEl = document.getElementById('monthlyReportMonthSelect');
+            const tbodyEl = document.getElementById('monthlyTableBody');
+            if (!tbodyEl) return;
+
+            const monthName = (selectEl && selectEl.value) || appState.selectedMonth || 'سبتمبر';
+            const weeks = getMonthWeeks(monthName);
+            const deptMonthAvg = stats._summary.monthlyDepartment[monthName] || 0;
+
+            const monthlySummaryEl = document.getElementById('monthlyDeptSummaryLine');
+            if (monthlySummaryEl) {
+                monthlySummaryEl.textContent = `متوسط القسم الشهري (${monthName}): ${formatPctText(deptMonthAvg)} — للأسابيع التي تحتوي على مهام فقط`;
+            }
+
+            const rowsData = teachers.map(t => {
+                let requiredTotal = 0, completedTotal = 0, notRequiredTotal = 0;
+                weeks.forEach(w => {
+                    const wStat = stats[t.id].weeks[w.id] || { required: 0, completed: 0, notRequired: 0 };
+                    requiredTotal += wStat.required;
+                    completedTotal += wStat.completed;
+                    notRequiredTotal += wStat.notRequired;
+                });
+                return { teacher: t, requiredTotal, completedTotal, notRequiredTotal, pct: stats[t.id].monthly[monthName] || 0 };
+            });
+
+            const maxPct = Math.max(...rowsData.map(r => r.pct), 0);
+
+            tbodyEl.innerHTML = rowsData.map((item, idx) => {
+                const isTop = maxPct > 0 && item.pct === maxPct;
+                return `
+                    <tr class="${isTop ? 'bg-amber-50/40' : 'bg-white hover:bg-slate-50/60'}">
+                        <td class="py-3 px-4 font-bold text-slate-500">${idx + 1}</td>
+                        <td class="py-3 px-4 font-extrabold text-maroon-950">${item.teacher.name}</td>
+                        <td class="py-3 px-4 text-center font-bold text-slate-700">${item.requiredTotal}</td>
+                        <td class="py-3 px-4 text-center font-extrabold text-emerald-700">${item.completedTotal}</td>
+                        <td class="py-3 px-4 text-center font-bold text-amber-800">${item.notRequiredTotal}</td>
+                        <td class="py-3 px-4 text-center font-black text-maroon-900">${formatPctText(item.pct)}</td>
+                        <td class="py-3 px-4 text-center">${isTop ? getMedalSvgBadge('وسام التميز الشهري') : '<span class="text-xs text-slate-400">—</span>'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderAnnualReport() {
+            const yearData = getCurrentYearData();
+            const teachers = getTeachersList();
+            const stats = calculateAllStats(yearData);
+            const tbodyEl = document.getElementById('annualTableBody');
+            if (!tbodyEl) return;
+
+            const deptS1 = stats._summary.semester1Overall || 0;
+            const deptS2 = stats._summary.semester2Overall || 0;
+            const deptAnnual = stats._summary.annualOverall || 0;
+
+            const annualSummaryEl = document.getElementById('annualDeptSummaryLine');
+            if (annualSummaryEl) {
+                annualSummaryEl.textContent = `متوسط القسم — الفصل الأول: ${formatPctText(deptS1)} | الفصل الثاني: ${formatPctText(deptS2)} | السنوي العام: ${formatPctText(deptAnnual)}`;
+            }
+
+            const maxS1 = Math.max(...teachers.map(t => stats[t.id].semester1), 0);
+            const maxS2 = Math.max(...teachers.map(t => stats[t.id].semester2), 0);
+            const maxAnnual = Math.max(...teachers.map(t => stats[t.id].annual), 0);
+
+            tbodyEl.innerHTML = teachers.map((t, idx) => {
+                const s1 = stats[t.id].semester1;
+                const s2 = stats[t.id].semester2;
+                const ann = stats[t.id].annual;
+                const badges = [];
+                if (maxS1 > 0 && s1 === maxS1) badges.push(getMedalSvgBadge('تميز الفصل 1'));
+                if (maxS2 > 0 && s2 === maxS2) badges.push(getMedalSvgBadge('تميز الفصل 2'));
+                if (maxAnnual > 0 && ann === maxAnnual) badges.push(getMedalSvgBadge('وسام التميز العام'));
+
+                return `
+                    <tr class="bg-white hover:bg-slate-50/60">
+                        <td class="py-3 px-4 font-bold text-slate-500">${idx + 1}</td>
+                        <td class="py-3 px-4 font-extrabold text-maroon-950">${t.name}</td>
+                        <td class="py-3 px-4 text-center font-extrabold text-slate-800">${formatPctText(s1)}</td>
+                        <td class="py-3 px-4 text-center font-extrabold text-slate-800">${formatPctText(s2)}</td>
+                        <td class="py-3 px-4 text-center font-black text-maroon-900">${formatPctText(ann)}</td>
+                        <td class="py-3 px-4 text-center">${badges.length > 0 ? badges.join('') : '<span class="text-xs text-slate-400">—</span>'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function openAddTaskModal() {
+            if (!isCoordinatorMode()) return;
+            const weekInfo = findWeekById(appState.selectedWeekId);
+            if (!weekInfo) return;
+            document.getElementById('taskModalWeekLabel').textContent = `${weekInfo.week.title} — ${weekInfo.monthName}`;
+            document.getElementById('bulkTasksTextarea').value = '';
+            renderCurrentWeekTasksList(weekInfo.week);
+            const modal = document.getElementById('addTaskModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function renderCurrentWeekTasksList(week) {
+            const listEl = document.getElementById('currentWeekTasksList');
+            const tasks = week.tasks || [];
+            if (tasks.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-3">لا توجد مهام في هذا الأسبوع.</p>`;
+                return;
+            }
+            listEl.innerHTML = tasks.map((task, index) => `
+                <div class="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-2">
+                    <span class="text-xs sm:text-sm font-bold text-slate-800">${index + 1}. ${task.title}</span>
+                    <button type="button" onclick="deleteWeekTask('${week.id}', '${task.id}')" class="text-rose-600 hover:text-rose-800 text-xs font-extrabold px-2 py-1 rounded-lg hover:bg-rose-50 cursor-pointer">
+                        حذف
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function addTasksFromInput() {
+            if (!isCoordinatorMode()) return;
+            const weekInfo = findWeekById(appState.selectedWeekId);
+            if (!weekInfo) return;
+            const textarea = document.getElementById('bulkTasksTextarea');
+            const lines = textarea.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            if (lines.length === 0) return;
+
+            const { week } = weekInfo;
+            const yearData = getCurrentYearData();
+            const teachers = getTeachersList();
+            week.tasks = week.tasks || [];
+
+            lines.forEach((line, i) => {
+                const newTaskId = `${week.id}-task-${Date.now()}-${i}`;
+                week.tasks.push({ id: newTaskId, title: line });
+                teachers.forEach(teacher => {
+                    yearData.records[`${week.id}__${newTaskId}__${teacher.id}`] = 'not_required';
+                });
+            });
+
+            saveState();
+            textarea.value = '';
+            renderCurrentWeekTasksList(week);
+            renderAll();
+            showToast(`تمت إضافة (${lines.length}) مهمة بحالة غير مطلوب`);
+        }
+
+        function deleteWeekTask(weekId, taskId) {
+            if (!isCoordinatorMode()) return;
+            const weekInfo = findWeekById(weekId);
+            if (!weekInfo) return;
+            weekInfo.week.tasks = (weekInfo.week.tasks || []).filter(t => t.id !== taskId);
+            saveState();
+            renderCurrentWeekTasksList(weekInfo.week);
+            renderAll();
+        }
+
+        function populateTeacherStartMonthsSelect(selectId, selectedMonth) {
+            const selectEl = document.getElementById(selectId);
+            if (!selectEl) return;
+            const allMonths = [...SEMESTER_MONTHS['1'], ...SEMESTER_MONTHS['2']];
+            selectEl.innerHTML = allMonths.map(m => `<option value="${m}" ${m === selectedMonth ? 'selected' : ''}>${m}</option>`).join('');
+        }
+
+        function populateTeacherStartWeeksSelect(monthSelectId, weekSelectId, selectedWeekId) {
+            const monthEl = document.getElementById(monthSelectId);
+            const weekEl = document.getElementById(weekSelectId);
+            if (!monthEl || !weekEl) return;
+            const weeks = getMonthWeeks(monthEl.value);
+            weekEl.innerHTML = weeks.map(w => `<option value="${w.id}" ${w.id === selectedWeekId ? 'selected' : ''}>${w.title}</option>`).join('');
+        }
+
+        function openTeachersModal() {
+            if (!isCoordinatorMode()) return;
+            document.getElementById('newTeacherNameInput').value = '';
+            populateTeacherStartMonthsSelect('newTeacherStartMonthSelect', appState.selectedMonth || 'سبتمبر');
+            populateTeacherStartWeeksSelect('newTeacherStartMonthSelect', 'newTeacherStartWeekSelect', appState.selectedWeekId);
+            renderTeachersManagementList();
+            const modal = document.getElementById('teachersModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function renderTeachersManagementList() {
+            const listEl = document.getElementById('teachersManagementList');
+            const teachers = getTeachersList();
+            listEl.innerHTML = teachers.map((t, i) => `
+                <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span class="text-xs sm:text-sm font-extrabold text-slate-800">${i + 1}. ${t.name}</span>
+                    <button type="button" onclick="deleteTeacher('${t.id}')" class="text-rose-600 hover:text-rose-800 text-xs font-extrabold px-2.5 py-1 rounded-lg hover:bg-rose-50 cursor-pointer">
+                        حذف معلم
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function handleAddTeacherSubmit(event) {
+            event.preventDefault();
+            if (!isCoordinatorMode()) return;
+            const nameInput = document.getElementById('newTeacherNameInput');
+            const name = (nameInput.value || '').trim();
+            if (!name) return;
+            const yd = getCurrentYearData();
+            yd.teachers = getTeachersList();
+            yd.teachers.push({ id: `t-${Date.now()}`, name });
+            saveState();
+            nameInput.value = '';
+            renderTeachersManagementList();
+            renderAll();
+            showToast(`تمت إضافة المعلم "${name}"`);
+        }
+
+        function deleteTeacher(teacherId) {
+            if (!isCoordinatorMode()) return;
+            const yd = getCurrentYearData();
+            const teachers = getTeachersList();
+            if (teachers.length <= 1) return;
+            yd.teachers = teachers.filter(t => t.id !== teacherId);
+            saveState();
+            renderTeachersManagementList();
+            renderAll();
+        }
+
+        function buildCertificateCardHtml({ teacherName, titleText, periodText, scorePct, yearLabel }) {
+            return `
+                <div class="certificate-page-break bg-white border-[6px] border-double border-maroon-800 rounded-3xl p-6 sm:p-9 relative overflow-hidden shadow-lg w-full min-h-[182mm] flex flex-col justify-between">
+                    <div class="pointer-events-none absolute inset-2.5 border-2 border-amber-400/80 rounded-2xl"></div>
+                    <div class="relative z-10 text-center py-4 space-y-3 my-auto px-4">
+                        <div class="inline-flex items-center gap-2.5 px-5 py-1.5 rounded-full bg-maroon-900 border border-amber-300 text-amber-200 text-sm sm:text-base font-black">
+                            <span>${titleText} — ${periodText} (${yearLabel})</span>
+                        </div>
+                        <h2 class="text-3xl sm:text-4xl font-black text-maroon-950">شهادة شكر وتقدير وتميز</h2>
+                        <p class="text-base sm:text-lg text-slate-800 font-bold">مدرسة الوجبة الابتدائية للبنين — قسم الدراسات الاجتماعية</p>
+                        <div class="py-2">
+                            <span class="inline-block text-3xl sm:text-5xl font-black text-maroon-800 border-b-[3px] border-amber-400 pb-1.5 px-10">
+                                أ/ ${teacherName}
+                            </span>
+                        </div>
+                        <div class="inline-flex items-center gap-2.5 bg-emerald-50 border-2 border-emerald-300 text-emerald-950 px-6 py-2 rounded-2xl text-sm sm:text-base font-black">
+                            <span>نسبة الإنجاز المحققة:</span>
+                            <span class="text-lg sm:text-2xl text-emerald-700">${formatPctText(scorePct)}</span>
+                        </div>
+                    </div>
+                    <div class="relative z-10 pt-3 border-t-2 border-amber-400/70 flex items-center justify-between text-xs sm:text-sm font-black text-maroon-950">
+                        <span>الرؤية: متعلم ريادي لتنمية مستدامة.</span>
+                        <span>منسق القسم: أ. سعيد معني بدوي</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function openDistinctionCertificates(sourceType) {
+            if (!isCoordinatorMode()) return;
+            activeCertificateScope = sourceType === 'annual' ? 'annual' : 'monthly';
+            const allMonths = [...SEMESTER_MONTHS['1'], ...SEMESTER_MONTHS['2']];
+            const certMonthSelect = document.getElementById('certMonthSelect');
+            const chosenMonth = appState.selectedMonth || 'سبتمبر';
+            if (certMonthSelect) {
+                certMonthSelect.innerHTML = allMonths.map(m => `<option value="${m}" ${m === chosenMonth ? 'selected' : ''}>${m}</option>`).join('');
+            }
+            updateCertificateScopeButtons();
+            renderDistinctionCertificates();
+            const modal = document.getElementById('certificatesModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function printDistinctionBadgeDirect(scopeName) {
+            if (!isCoordinatorMode()) return;
+            activeCertificateScope = scopeName || 'annual';
+            renderDistinctionCertificates();
+            printCertificatesNow();
+        }
+
+        function switchCertificateScope(scope) {
+            activeCertificateScope = scope;
+            updateCertificateScopeButtons();
+            renderDistinctionCertificates();
+        }
+
+        function updateCertificateScopeButtons() {
+            ['monthly', 'term1', 'term2', 'annual'].forEach(sc => {
+                const btn = document.getElementById(`certScope-${sc}`);
+                if (!btn) return;
+                btn.className = sc === activeCertificateScope
+                    ? 'cert-scope-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-maroon-800 text-white transition cursor-pointer'
+                    : 'cert-scope-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 transition cursor-pointer';
+            });
+            document.getElementById('certMonthPickerWrap')?.classList.toggle('hidden', activeCertificateScope !== 'monthly');
+        }
+
+        function renderDistinctionCertificates() {
+            const yearData = getCurrentYearData();
+            const stats = calculateAllStats(yearData);
+            const teachers = getTeachersList();
+            const previewEl = document.getElementById('certificatesPreviewBody');
+            const printContainer = document.getElementById('printCertificatesContainer');
+            if (!previewEl || !printContainer) return;
+
+            const monthName = document.getElementById('certMonthSelect')?.value || appState.selectedMonth || 'سبتمبر';
+            let titleText = 'وسام التميز الشهري';
+            let periodText = `شهر ${monthName}`;
+
+            const scored = teachers.map(t => {
+                let score = stats[t.id].monthly[monthName] || 0;
+                if (activeCertificateScope === 'term1') {
+                    score = stats[t.id].semester1 || 0;
+                    titleText = 'وسام التميز الفصلي';
+                    periodText = 'الفصل الدراسي الأول';
+                } else if (activeCertificateScope === 'term2') {
+                    score = stats[t.id].semester2 || 0;
+                    titleText = 'وسام التميز الفصلي';
+                    periodText = 'الفصل الدراسي الثاني';
+                } else if (activeCertificateScope === 'annual') {
+                    score = stats[t.id].annual || 0;
+                    titleText = 'وسام التميز السنوي العام';
+                    periodText = 'المعدل العام السنوي';
+                }
+                return { teacher: t, score };
+            });
+
+            const highestScore = Math.max(...scored.map(i => i.score), 0);
+            if (highestScore <= 0) {
+                previewEl.innerHTML = `<div class="text-center py-8 text-slate-500 font-bold">لا توجد نسب إنجاز مسجلة بعد.</div>`;
+                printContainer.innerHTML = '';
+                return;
+            }
+
+            const winners = scored.filter(i => i.score === highestScore);
+            const cardsHtml = winners.map(w => buildCertificateCardHtml({
+                teacherName: w.teacher.name,
+                titleText,
+                periodText,
+                scorePct: w.score,
+                yearLabel: appState.currentYear
+            })).join('');
+
+            previewEl.innerHTML = cardsHtml;
+            printContainer.innerHTML = cardsHtml;
+        }
+
+        function printCertificatesNow() {
+            if (!isCoordinatorMode()) return;
+            renderDistinctionCertificates();
+            const printContainer = document.getElementById('printCertificatesContainer');
+            if (!printContainer || !printContainer.innerHTML.trim()) return;
+            printContainer.classList.remove('hidden');
+            document.body.classList.add('printing-certificates');
+            window.print();
+            setTimeout(() => {
+                document.body.classList.remove('printing-certificates');
+                printContainer.classList.add('hidden');
+            }, 500);
+        }
+
+        function printOfficialReport(targetTab) {
+            if (!isCoordinatorMode()) return;
+            document.body.classList.remove('printing-certificates');
+            if (targetTab && appState.activeTab !== targetTab) switchTab(targetTab);
+            document.getElementById('printYearLabel').textContent = appState.currentYear;
+            document.getElementById('printDateLabel').textContent = new Date().toLocaleDateString('ar-QA');
+            setTimeout(() => window.print(), 80);
+        }
+
+        function renderAll() {
+            const yearSelect = document.getElementById('academicYearSelect');
+            if (yearSelect) yearSelect.value = appState.currentYear;
+            applyRolePermissionsUI();
+            renderSemesterButtons();
+            renderFilterSelectors();
+            renderTopStats();
+            renderWeeklyView();
+            if (isCoordinatorMode()) {
+                renderMonthlyReport();
+                renderAnnualReport();
+            }
+            switchTab(isCoordinatorMode() ? (appState.activeTab || 'weekly') : 'weekly');
+            syncFloatingTeachersBar();
+        }
+
+        function bootAppSafely() {
+            loadCloudSyncSettings();
+            const urlParams = new URLSearchParams(window.location.search);
+            const requestedMode = urlParams.get('mode');
+            if (requestedMode === 'teacher') {
+                appState.roleMode = 'teacher';
+                appState.activeTab = 'weekly';
+            } else if (requestedMode === 'coordinator') {
+                appState.roleMode = 'coordinator';
+            }
+            syncFiltersWithSemester();
+            renderAll();
+            initCloudSyncListener();
+        }
+
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', bootAppSafely);
+        } else {
+            bootAppSafely();
+        }
+    </script>
+</body>
+</html>
